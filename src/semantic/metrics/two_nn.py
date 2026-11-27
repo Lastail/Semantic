@@ -20,6 +20,9 @@ def fit_two_nn_from_neighbors(r1,r2,mu_cutoff=0.2,discard_fraction=0,return_fit_
     if mu_cutoff is not None:
         m=x<=float(mu_cutoff)
         if m.sum()>=2: x,y=x[m],y[m]
+    cutoff_val = np.percentile(x, 95)
+    mask = x <= cutoff_val
+    x, y = x[mask], y[mask]
     den=np.sum(x*x)
     if den<=0 or len(x)<2: raise ValueError("Degenerate TWO-NN fit")
     slope=float(np.sum(x*y)/den)

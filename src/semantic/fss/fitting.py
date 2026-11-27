@@ -199,7 +199,6 @@ def fit_critical_exponent(temperatures, susceptibilities, Tc_guess=1.4, fit_rang
         print(f"拟合失败: {e}")
         return False
 
-# ==================== 第四部分：TWO-NN 本征维数计算与分析 ====================
 def plot_fit_subplots_from_fitdata(fit_data_all, output_dir, model_label="", size_label="L"):
     """
     直接利用 fit_data_all 字典绘制每个 L 的 TWO-NN 拟合子图，无需重新计算。
@@ -212,44 +211,48 @@ def plot_fit_subplots_from_fitdata(fit_data_all, output_dir, model_label="", siz
     for L, data_list in fit_data_all.items():
         if not data_list:
             continue
-        # data_list 中的每个元素是 (temp, slope, x, y)
-        n_total = len(data_list)
-        mid = (n_total + 1) // 2
-        halves = [data_list[:mid], data_list[mid:]]
-        cols = 5
-        for part_idx, sublist in enumerate(halves):
-            if not sublist:
-                continue
-            n = len(sublist)
-            rows = (n + cols - 1) // cols
-            fig, axes = plt.subplots(rows, cols, figsize=(cols * 3.2, rows * 3))
-            if rows == 1 and cols == 1:
-                axes = np.array([axes])
-            axes = axes.flatten()
+        
+        n = len(data_list)
+        cols = 5  # 每行 5 个子图，如果觉得挤可以改成 4
+        rows = (n + cols - 1) // cols
+        
+        # 动态调整画布大小：随着行数增多自动拉高
+        fig, axes = plt.subplots(rows, cols, figsize=(cols * 3.2, rows * 3))
+        
+        # 兼容只有 1 行或 1 列的特殊情况
+        if rows == 1 and cols == 1:
+            axes = np.array([axes])
+        axes = axes.flatten()
+        
+        # 一次性遍历所有数据，不再分两半
+        for idx, (temp, slope, x, y) in enumerate(data_list):
+            ax = axes[idx]
+            ax.scatter(x, y, s=5, alpha=0.5, color='blue', label='Data')
+            x_fit = np.linspace(x.min(), x.max(), 50)
+            y_fit = slope * x_fit
+            ax.plot(x_fit, y_fit, 'r-', lw=1.5, label=f'Fit: d={slope:.2f}')
             
-            for idx, (temp, slope, x, y) in enumerate(sublist):
-                ax = axes[idx]
-                ax.scatter(x, y, s=5, alpha=0.5, color='blue', label='Data')
-                x_fit = np.linspace(x.min(), x.max(), 50)
-                y_fit = slope * x_fit
-                ax.plot(x_fit, y_fit, 'r-', lw=1.5, label=f'Fit: d={slope:.2f}')
-                # 计算 R²
-                y_pred = slope * x
-                ss_res = np.sum((y - y_pred)**2)
-                ss_tot = np.sum((y - np.mean(y))**2)
-                r2 = 1 - ss_res / ss_tot if ss_tot != 0 else 0.0
-                ax.set_title(f'T={temp:.3f}, d={slope:.2f}, $R^2$={r2:.3f}', fontsize=10)
-                ax.set_xlabel('ln(μ)')
-                ax.set_ylabel('-ln(1-F)')
-                ax.grid(True, alpha=0.3)
-                ax.legend(fontsize=8)
+            # 计算 R²
+            y_pred = slope * x
+            ss_res = np.sum((y - y_pred)**2)
+            ss_tot = np.sum((y - np.mean(y))**2)
+            r2 = 1 - ss_res / ss_tot if ss_tot != 0 else 0.0
             
-            for idx in range(n, len(axes)):
-                axes[idx].set_visible(False)
-            
-            plt.tight_layout()
-            fname = f"2NN_fit_{size_label}{L}_{model_label}_part{part_idx+1}.pdf" if model_label else f"2NN_fit_{size_label}{L}_part{part_idx+1}.pdf"
-            save_path = os.path.join(output_dir, fname)
-            plt.savefig(save_path, bbox_inches='tight')
-            plt.close()
-            print(f"保存: {save_path}")
+            ax.set_title(f'T={temp:.3f}, d={slope:.2f}, $R^2$={r2:.3f}', fontsize=10)
+            ax.set_xlabel('ln(μ)')
+            ax.set_ylabel('-ln(1-F)')
+            ax.grid(True, alpha=0.3)
+            ax.legend(fontsize=8)
+        
+        # 隐藏多余的空白子图
+        for idx in range(n, len(axes)):
+            axes[idx].set_visible(False)
+        
+        plt.tight_layout()
+        
+        # 修改文件名，去掉 part1/part2 后缀
+        fname = f"2NN_fit_{size_label}{L}_{model_label}.pdf" if model_label else f"2NN_fit_{size_label}{L}.pdf"
+        save_path = os.path.join(output_dir, fname)
+        plt.savefig(save_path, bbox_inches='tight')
+        plt.close()
+        print(f"保存: {save_path}")

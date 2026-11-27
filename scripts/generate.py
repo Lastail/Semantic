@@ -93,7 +93,10 @@ def temperatures_from_config(
             "  generation.temperatures\n"
             "in YAML."
         )
-
+        
+    if "values" in temp_cfg and temp_cfg["values"]:
+        return [float(t) for t in temp_cfg["values"]]
+        
     required = (
         "start",
         "stop",
