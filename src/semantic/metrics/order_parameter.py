@@ -1,4 +1,4 @@
-"""Order parameter <t>(T) and its PCA trajectory visualization."""
+"""Order parameter Magnetization \(|M|\)(T) and its PCA trajectory visualization."""
 from __future__ import annotations
 
 import json
@@ -54,7 +54,7 @@ def plot_order_parameter_trajectory(order_parameters, output_dir, *,
                                     mark_endpoints=True,
                                     prefix="order_parameter", dpi=300):
     """Writes <prefix>_pca.pdf, <prefix>_magnitude.pdf, <prefix>.json.
-    Automatically detects Tc via max gradient of |<t>|.
+    Automatically detects Tc via max gradient of Magnetization \(|M|\).
     """
     temps = np.array(sorted(order_parameters))
     vectors = np.stack([order_parameters[t] for t in temps])
@@ -62,7 +62,7 @@ def plot_order_parameter_trajectory(order_parameters, output_dir, *,
     # 1. 计算模长
     mags = np.linalg.norm(vectors, axis=1)
 
-    # 2. 自动检测相变温度 Tc (寻找 |<t>| 变化率最大的点)
+    # 2. 自动检测相变温度 Tc (寻找 Magnetization \(|M|\)变化率最大的点)
     # np.gradient 计算相邻点之间的导数
     gradients = np.abs(np.gradient(mags, temps))
     idx_tc = np.argmax(gradients)
@@ -110,9 +110,9 @@ def plot_order_parameter_trajectory(order_parameters, output_dir, *,
     ax3 = ax2.twinx()
     
     line1, = ax2.plot(temps, mags, "b-o", lw=2, ms=6, mfc="white", mew=2,
-                      label="|<t>|")
+                      label="Magnetization \(|M|\)")
     ax2.set_xlabel("Temperature")
-    ax2.set_ylabel("|<t>|", color="b")
+    ax2.set_ylabel("Magnetization \(|M|\)", color="b")
     ax2.tick_params(axis="y", labelcolor="b")
     ax2.grid(True, alpha=0.3)
     
@@ -129,7 +129,7 @@ def plot_order_parameter_trajectory(order_parameters, output_dir, *,
     
     # 合并图例
     handles = [line1, ax2.lines[1]] + pc_lines
-    labels = ["|<t>|", f"Phase Trans. ($T_c \\approx {Tc:.2f}$)"] + [f"PC{i+1}" for i in range(len(pc_lines))]
+    labels = ["Magnetization \(|M|\)", f"Phase Trans. ($T_c \\approx {Tc:.2f}$)"] + [f"PC{i+1}" for i in range(len(pc_lines))]
     ax3.legend(handles, labels, loc="upper right")
     
     fig2.tight_layout()

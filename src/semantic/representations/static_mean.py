@@ -93,7 +93,39 @@ class StaticMeanRepresentation(MeanVectorRepresentation):
             weight.to(dtype=torch_dtype), freeze=True
         ).to(self.device).eval()
         return module
-
+        
+    # def _encode_batch(self, rows):
+    #     ids = torch.tensor(rows, dtype=torch.long, device=self.device)
+    
+    #     with torch.inference_mode():
+    #         h = self.embedding(ids).float()          # [B, L, D]
+    
+    #         # 1. 构造 mask，排除 padding
+    #         pad_id = self.tokenizer.pad_token_id
+    #         if pad_id is None:
+    #             mask = torch.ones_like(ids, dtype=torch.bool)
+    #         else:
+    #             mask = ids.ne(pad_id)                # [B, L]
+    
+    #         # 兜底：某行若全是 pad，至少保留一个位置
+    #         mask = mask | (~mask.any(dim=1, keepdim=True))
+    
+    #         mask_f = mask.unsqueeze(-1).float()      # [B, L, 1]，转 float 便于乘除
+    #         n = mask_f.sum(dim=1).clamp(min=1.0)     # [B, 1]，有效 token 数
+    
+    #         # 2. mean：只对有效 token 平均
+    #         mean = (h * mask_f).sum(dim=1) / n       # [B, D]
+    
+    #         # 3. std：逐维标准差（只统计有效 token）
+    #         diff = h - mean.unsqueeze(1)             # [B, L, D]
+    #         var = ((diff ** 2) * mask_f).sum(dim=1) / n   # [B, D]
+    #         std = torch.sqrt(var + 1e-8)             # [B, D]，加 eps 防梯度/数值问题
+    
+    #         # 4. 拼接
+    #         x = torch.cat([mean, std], dim=1)        # [B, 2D]
+    
+    #     return x.cpu().numpy().astype(np.float32, copy=False)
+    
     def _encode_batch(self, rows):
         # # ==================== 新增：过滤逻辑 ====================
         # filtered_rows = []

@@ -3,11 +3,11 @@
 研究大语言模型生成文本在不同采样温度 \(T\) 与文本长度 \(L\) 下的几何结构和物理涨落。项目包含**相互独立的两条分析路线**：
 
 - **几何方法**：representation → 文本距离 → TWO-NN 内禀维度 \(I_d(T,L)\) → FSS。
-- **物理方法**：input token embeddings → 位置连通关联 \(C_T(i,j)\) → susceptibility \(\chi(T,L)\)。
+- **物理方法**：input token embeddings → 位置连通关联 \(C_T(i,j)\) → susceptibility \(\chi(T,L)\) → 塌缩拟合（幂律估计器 + 数据塌缩）。
 
 两条路线共享生成文本，但 susceptibility **不依赖** static_mean、contextual_mean 或 TWO-NN。
 
-> 本 README 根据目前讨论的架构编写，并未逐文件核验集群上的最新版本。示例文件名与 YAML 字段需与你实际的 `pipeline.py`、`run_susceptibility.py` 对齐。
+> 本 README 与 261127 版脚本对齐：`run_susceptibility.py`（3-gram 重复度改为 token 级划分）+ `run_fitting.py`（新增拟合脚本）。示例文件名与 YAML 字段仍需与集群上的实际版本核对；旧版 `run_susceptibility.py` 会忽略实验 YAML 中新增的 `fss:` 段，不影响运行。
 
 ## 目录
 
@@ -38,6 +38,7 @@ Semantic/
 │   ├── generate.py
 │   ├── run_fss.py
 │   ├── run_susceptibility.py
+│   ├── run_fitting.py              # 塌缩拟合 + 幂律估计器套件（261127 新增）
 │   └── plot_susceptibility.py      # 如已安装，可独立绘图
 ├── tests/
 ├── data/raw/                       # 不上传
@@ -185,6 +186,8 @@ C_T(i,j)=G_T(i,j)-m_i\cdot m_j,
 
 这里减去的是非连通项，使用 `1/L` 归一化，不对每个 token embedding 额外做单位范数归一化。完整求和可用严格等价的流式方差公式计算，避免创建 L×L 关联矩阵。
 
+文本质量诊断中的 3-gram 重复度自 261127 起按 **tokenizer 划分**统计（原为空格划分，对跨词重复与无空格序列不敏感）。
+
 建议的 `configs/experiments/qwen4b_susceptibility.yaml`：
 
 ```yaml
@@ -214,12 +217,50 @@ nohup python -u scripts/run_susceptibility.py \
 
 结果应保存为 `susceptibility.json`，记录每个 `(T,L)` 的 `n` 和 `susceptibility`。最终只需一张 `susceptibility_vs_temperature.pdf`：横轴 T，纵轴 \(\chi\)，每个 L 一条曲线。建议计算和绘图分离，不必为修改图形重复加载模型。
 
+### 塌缩拟合：run_fitting.py（261127 新增）
+
+对 `susceptibility.json` 做有限尺寸标度拟合。**只依赖 numpy + matplotlib，不加载模型**，因此调用时不带 `--model-config`，且与 `run_susceptibility.py` 共用同一份实验 YAML（新增可选 `fss:` 段；旧脚本会忽略该段）。
+
+```yaml
+fss:
+  fit_range: [1.2, 1.4]  # 只用此 T 区间内的数据（须括住所有 L 的峰位和 Tc）
+  window: 8.0            # 幅度二次截断（fit_range 给定后一般不触发）
+  degree: 10             # Chebyshev 阶数上限（plateau 规则自动往小取）
+  n_grid: 60             # Tc 粗扫步数
+  fix_nu: null           # 固定 ν（collapse 分支，普适类假设检验用）
+  fix_gamma_nu: null     # 固定 γ/ν（collapse 分支）
+  result: null           # 默认 <output.dir>/susceptibility.json
+  out_dir: null          # 默认 <output.dir>
+```
+
+估计器分两组，**互为独立验证**：
+
+- **幂律套件（无主曲线参数化）**：峰位漂移 \(T^*(L)=T_c+aL^{-1/\nu}\)（给出 Tc、ν）、峰高 \(\chi_{\max}(L)\sim L^{\gamma/\nu}\)（给出 γ/ν）、峰宽 \(\mathrm{FWHM}(L)\sim L^{-1/\nu}\)（独立 ν）。峰位/峰高经对数抛物线细化，半高交点用局部二次插值；峰被 `fit_range` 截断的 L 自动剔除并告警。
+- **collapse 分支（Chebyshev 参数化主曲线）**：\(\ln\chi = \frac{\gamma}{\nu}\ln L + \sum_k a_k T_k(z)\)，\(z\) 是 \(x=tL^{1/\nu}\) 的线性映射；外层扫 \((T_c,\nu)\)、内层对 \((\gamma/\nu, a_k)\) 闭式线性求解，无任何插值。误差用 delta 方法：γ/ν 取内层精确协方差，Tc/ν 取 profile cost 的 1σ 等值线（drop-one-T 稳定性仅作诊断打印）。
+
+```bash
+nohup python -u scripts/run_fitting.py \
+  --config configs/experiments/qwen32b_susceptibility.yaml \
+  > logs/qwen32b_susceptibility_fitting.log 2>&1 &
+```
+
+输出四件套（写入 `output.dir`）：
+
+| 文件 | 内容 |
+|---|---|
+| `collapse_fit.pdf` | 原始曲线 + 坍缩后数据点与主曲线 |
+| `collapse_cost_map.pdf` | cost(Tc, ν) 热图 + 1σ 等值线——**应单峰**；多谷 = 参数不可辨识 |
+| `power_law_drift.pdf` | 峰位漂移 + FWHM 幂律拟合 |
+| `collapse_fit.json` | 全部数字：参数±误差、K 选择表、峰位表、幂律三件套 |
+
+判读顺序：控制台 `[warn]`（rms 过大 = 数据分辨率不足）→ `[delta]` 是否 unbounded → 峰高 γ/ν 与 collapse γ/ν 是否互洽 → cost map 单峰性。三个幂律估计与 collapse 共四路互证，全对上才取数。
+
 两条路线可比较临界温度和有限尺寸特征是否一致；不同 observable 的临界指数不要求相等。
 
 ## 监控与排错
 
 ```bash
-pgrep -af 'scripts/(generate|run_fss|run_susceptibility)\.py'
+pgrep -af 'scripts/(generate|run_fss|run_fitting|run_susceptibility)\.py'
 tail -f logs/qwen4b_susceptibility.log
 watch -n 2 nvidia-smi
 quota -s
@@ -251,7 +292,7 @@ git diff --cached --stat
 git diff --cached --name-only
 ```
 
-请检查暂存区是否包含私有地址、真实密钥、大型文件或数据。如果某个目录不存在，跳过对应 `git add`。
+请检查暂存区是否包含私有地址、真实密钥、大型文件或数据。如果某个目录不存在，跳过对应 `git add`。新增脚本（如 `run_fitting.py`）会被 `git add scripts/` 自动覆盖。
 
 ### 提交并推送
 
@@ -264,6 +305,24 @@ git push origin main
 ```
 
 `main` 应替换成 `git branch --show-current` 的真实分支。若还没有 GitHub 远程仓库，先在 GitHub 创建空仓库，再用 `git remote add origin <YOUR_REPO_URL>` 添加（已有 origin 不要重复添加）。
+
+### 已推送过一次后的增量更新
+
+首次推送之后，日常更新只需四步：
+
+```bash
+git status --short            # 1) 看改了什么（M=已修改，??=未跟踪的新文件）
+git add README.md scripts/    # 2) 暂存改动；git diff --cached 复查内容
+git commit -m "Add run_fitting and update README"
+git push origin main          # 3) 推送
+```
+
+补充说明：
+
+- **推送前先拉**：如果曾在 GitHub 网页端直接改过文件（如编辑 README），先 `git pull --rebase origin main` 再推，否则会被拒（non-fast-forward）。
+- **认证**：HTTPS 方式推送时 GitHub 不接受账号密码，密码处填 Personal Access Token（网页 Settings → Developer settings → PAT 生成）；SSH 方式需集群公钥已加入 GitHub 账号。首次推送已成功说明凭据已配好，之后 `git push` 直接可用。
+- **推送被拒时**：`git pull --rebase origin main`，按提示解决冲突（若有），重新 `git push`。
+- **只提交源码**：`outputs/`、`logs/`、`data/` 在 `.gitignore` 里，拟合产物（PDF/JSON）留在集群即可；`git status` 里它们不应出现。
 
 ### 已被 Git 跟踪的数据
 
